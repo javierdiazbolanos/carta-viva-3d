@@ -1,0 +1,6 @@
+{
+  "name": "CartaViva",
+  "description": "Experiencia editorial 3D ultrarrealista de sobre de invitación de boda con sello de cera fracturable, motor PBR de papel bitmap y confirmación RSVP.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
