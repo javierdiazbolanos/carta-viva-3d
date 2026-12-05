@@ -30,6 +30,7 @@ import {
   createFrontAddressingTextures,
   createInvitationCardTexture,
   createLinerTexture,
+  createOpenFlapTableShadowTexture,
   createPostageStampTextures,
   createSealShadowTexture,
   createStampShadowTexture,
@@ -50,6 +51,7 @@ import {
   evaluateFlipPose,
   evaluateFloatingIdle,
   evaluateHandoff,
+  evaluateOpenFlapShadow,
   evaluateSealBreak,
   FRONT_REST_POSE,
   getNextPhase,
@@ -116,6 +118,9 @@ export class Envelope3DScene {
   private contactShadowMesh!: THREE.Mesh;
   private contactShadowMat!: THREE.MeshBasicMaterial;
   private contactShadowTex!: THREE.CanvasTexture;
+  private openFlapShadowMesh!: THREE.Mesh;
+  private openFlapShadowMat!: THREE.MeshBasicMaterial;
+  private openFlapShadowTex!: THREE.CanvasTexture;
 
   private envelopePivot!: THREE.Group;
   private envelopeGroup!: THREE.Group;
@@ -359,6 +364,27 @@ export class Envelope3DScene {
     this.contactShadowMesh = new THREE.Mesh(shadowGeo, this.contactShadowMat);
     this.contactShadowMesh.position.set(0.17, -0.2, -0.128);
     this.scene.add(this.contactShadowMesh);
+
+    // Matching soft triangular studio shadow for the opened top flap (child of contactShadowMesh
+    // so it inherits exact directional offset, tilt, spread, and downward glide with zero drift!)
+    this.openFlapShadowTex = createOpenFlapTableShadowTexture();
+    const flapShadowW = ENVELOPE_W * 1.78;
+    const flapShadowH = 300 / (200 / ENVELOPE_H); // Exact 1:1 vertical pixel parity with contactShadow
+    const openFlapShadowGeo = new THREE.PlaneGeometry(flapShadowW, flapShadowH);
+    // Align canvas hinge baseline (y = 240 of 300px) onto local y = 0 so scale.y unfolds cleanly upward
+    openFlapShadowGeo.translate(0, (240 - 150) / (200 / ENVELOPE_H), 0);
+    this.disposableGeometries.push(openFlapShadowGeo);
+    this.openFlapShadowMat = new THREE.MeshBasicMaterial({
+      map: this.openFlapShadowTex,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    this.openFlapShadowMesh = new THREE.Mesh(openFlapShadowGeo, this.openFlapShadowMat);
+    this.openFlapShadowMesh.position.set(-0.012, ENVELOPE_H * 0.5 - 0.01, -0.0005);
+    this.openFlapShadowMesh.visible = false;
+    this.contactShadowMesh.add(this.openFlapShadowMesh);
   }
 
   private initEnvelopeAssembly() {
@@ -1180,7 +1206,8 @@ export class Envelope3DScene {
     rotY: number,
     rotZ: number,
     extraScale = 1,
-    extraOpacity = 1
+    extraOpacity = 1,
+    openFlapAngleRad = 0
   ) {
     const height = Math.max(0.06, posZ + 0.14);
     // Foreshorten horizontal shadow footprint as the envelope turns edge-on toward 90deg!
@@ -1195,7 +1222,19 @@ export class Envelope3DScene {
     );
     this.contactShadowMesh.rotation.set(0, 0, Math.cos(rotY) * rotZ);
     this.contactShadowMesh.scale.set(cosWidth * spread, spread, 1);
-    this.contactShadowMat.opacity = Math.max(0.14, 0.72 - height * 0.28) * extraOpacity;
+    const baseOpacity = Math.max(0.14, 0.72 - height * 0.28) * extraOpacity;
+    this.contactShadowMat.opacity = baseOpacity;
+
+    // Synchronize the soft triangular studio shadow of the opened top flap
+    const flapShadow = evaluateOpenFlapShadow(openFlapAngleRad);
+    if (flapShadow.projection > 0 && baseOpacity > 0.01) {
+      this.openFlapShadowMesh.visible = true;
+      this.openFlapShadowMesh.scale.set(1, flapShadow.scaleY, 1);
+      this.openFlapShadowMat.opacity = baseOpacity * flapShadow.opacityFactor;
+    } else {
+      this.openFlapShadowMesh.visible = false;
+      this.openFlapShadowMat.opacity = 0;
+    }
   }
 
   private setPhase(next: EnvelopePhase) {
@@ -1418,7 +1457,7 @@ export class Envelope3DScene {
         this.envelopeGroup.position.set(0, flap.envelopeShiftY, posZ);
         this.envelopeGroup.rotation.set(rotX, rotY, rotZ);
 
-        this.updateFloatingShadow(flap.envelopeShiftY, posZ, rotY, rotZ);
+        this.updateFloatingShadow(flap.envelopeShiftY, posZ, rotY, rotZ, 1, 1, flap.angleRad);
       } else if (this.phase === 'emerging') {
         this.topFlapShadowMesh.visible = false;
         const em = evaluateCardEmergence(progress);
@@ -1431,7 +1470,7 @@ export class Envelope3DScene {
         const shiftY = -0.42 + em.envelopeExtraShiftY;
         this.envelopeGroup.position.set(0, shiftY, 0.06);
         this.envelopeGroup.rotation.set(0, Math.PI, 0);
-        this.updateFloatingShadow(shiftY, 0.06, Math.PI, 0);
+        this.updateFloatingShadow(shiftY, 0.06, Math.PI, 0, 1, 1, Math.PI);
       } else if (this.phase === 'handoff') {
         const ho = evaluateHandoff(progress, this.reducedMotion);
         // Card rises continuously UPWARD in world space (compensating envelopeY descent) and
@@ -1444,7 +1483,7 @@ export class Envelope3DScene {
         this.cardDropShadowMesh.visible = ho.cardShadowOpacity > 0.01;
         this.envelopeGroup.position.set(0, ho.envelopeY, 0.06);
         this.envelopeGroup.rotation.set(0, Math.PI, 0);
-        this.updateFloatingShadow(ho.envelopeY, 0.06, Math.PI, 0, 1, ho.shadowOpacityMult);
+        this.updateFloatingShadow(ho.envelopeY, 0.06, Math.PI, 0, 1, ho.shadowOpacityMult, Math.PI);
       }
 
       if (progress >= 1) {
@@ -1510,6 +1549,7 @@ export class Envelope3DScene {
     this.waxMaps?.dispose();
     this.backdropTextures?.dispose();
     this.contactShadowTex?.dispose();
+    this.openFlapShadowTex?.dispose();
     this.sealShadowTex?.dispose();
     this.backFoldShadowTex?.dispose();
     this.topFlapShadowTex?.dispose();
@@ -1519,6 +1559,7 @@ export class Envelope3DScene {
     // Dispose all materials
     this.tableMat?.dispose();
     this.contactShadowMat?.dispose();
+    this.openFlapShadowMat?.dispose();
     this.frontFaceMat?.dispose();
     this.stampFaceMat?.dispose();
     this.stampEdgeMat?.dispose();

@@ -506,6 +506,31 @@ export function evaluateFlapOpening(progress: number, reducedMotion = false): Fl
   };
 }
 
+export interface OpenFlapShadowState {
+  /** 0 while flap is <90deg, smoothly unfolds to 1 as flap opens to 180deg */
+  projection: number;
+  /** Vertical scale applied to the hinged triangular shadow plane */
+  scaleY: number;
+  /** Multiplier applied to the main contact shadow opacity */
+  opacityFactor: number;
+}
+
+/**
+ * Evaluates the soft studio table shadow cast by the opening triangular top flap
+ * once it swings past 90deg above the envelope's top hinge.
+ */
+export function evaluateOpenFlapShadow(angleRad: number): OpenFlapShadowState {
+  const projection = clamp01(-Math.cos(angleRad));
+  if (projection <= 0.005) {
+    return { projection: 0, scaleY: 0.01, opacityFactor: 0 };
+  }
+  return {
+    projection,
+    scaleY: 0.14 + 0.86 * projection,
+    opacityFactor: smoothstep(0.0, 0.58, projection) * 0.88,
+  };
+}
+
 export interface CardEmergenceState {
   /** 0 = continuation from flap anticipation, 1 = emerged smoothly at cruising speed into handoff */
   slideProgress: number;

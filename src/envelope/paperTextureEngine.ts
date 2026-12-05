@@ -1841,6 +1841,73 @@ export function createContactShadowTexture(): THREE.CanvasTexture {
 }
 
 /**
+ * Generates a soft studio table shadow texture matching the upward-pointing opened triangular
+ * top flap silhouette, using the exact same Gaussian warmth as createContactShadowTexture
+ * and a soft hinge destination-out mask so it joins the envelope shadow with ZERO dark seam.
+ */
+export function createOpenFlapTableShadowTexture(): THREE.CanvasTexture {
+  const w = 512;
+  const h = 300;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, w, h);
+
+  // Exact pixel scale parity with createContactShadowTexture (288px = ENVELOPE_W, 97.56 px/unit Y)
+  // Hinge baseline sits at y = 240px; flap apex rises ~118px upward to y = 122px with generous blur margin
+  const leftX = 112;
+  const rightX = 400;
+  const cx = 256;
+  const hingeY = 240;
+  const shoulderDx = 46; // 0.48 * 96
+  const shoulderY = hingeY - 107; // 1.10 * 97.56
+  const tipCtrlY = hingeY - 128; // Bezier apex at ~1.205 world units
+
+  const drawOpenFlapPath = () => {
+    ctx.beginPath();
+    ctx.moveTo(leftX, hingeY);
+    ctx.lineTo(rightX, hingeY);
+    ctx.lineTo(cx + shoulderDx, shoulderY);
+    ctx.quadraticCurveTo(cx, tipCtrlY, cx - shoulderDx, shoulderY);
+    ctx.closePath();
+  };
+
+  // Identical warm studio shadow layers (slightly lighter alpha because single-ply open flap is thinner)
+  const layers = [
+    { blur: 22, alpha: 0.3 },
+    { blur: 10, alpha: 0.44 },
+    { blur: 4.5, alpha: 0.5 },
+  ];
+
+  for (const l of layers) {
+    ctx.save();
+    ctx.filter = `blur(${l.blur}px)`;
+    ctx.fillStyle = `rgba(28, 22, 16, ${l.alpha})`;
+    drawOpenFlapPath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Smooth destination-out fade across the hinge line so it splices cleanly with the rectangular
+  // envelope shadow underneath without creating a double-dark band inside the envelope body!
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-out';
+  const spliceGrad = ctx.createLinearGradient(0, hingeY - 16, 0, hingeY + 12);
+  spliceGrad.addColorStop(0, 'rgba(0,0,0,0)');
+  spliceGrad.addColorStop(0.65, 'rgba(0,0,0,0.86)');
+  spliceGrad.addColorStop(1, 'rgba(0,0,0,1)');
+  ctx.fillStyle = spliceGrad;
+  ctx.fillRect(0, hingeY - 16, w, h - (hingeY - 16));
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
  * Maps envelope-local (x, y) coordinates on the back view (rotY = PI) directly into canvas pixels
  * so baked paper-on-paper micro-shadows align to the exact sub-pixel 3D beveled paper edges.
  */

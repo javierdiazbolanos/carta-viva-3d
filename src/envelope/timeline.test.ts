@@ -9,6 +9,7 @@ import {
   evaluateFlipPose,
   evaluateFloatingIdle,
   evaluateHandoff,
+  evaluateOpenFlapShadow,
   evaluateSealBreak,
   FRONT_REST_POSE,
   getNextPhase,
@@ -127,6 +128,16 @@ test('flap opening rotates flat behind card (>180deg) and unrolls hinge Z cleanl
   assert.ok(end.angleRad > Math.PI, 'opened flap should lie flat past 180deg behind card');
   assert.ok(end.hingeZ > 0.014, 'opened flap hinge must unroll strictly behind the invitation card');
   assert.ok(Math.abs(end.bendAmount) < 0.001, 'paper flap should relax at open rest');
+
+  // Open-flap table shadow stays hidden below 90deg and unfolds smoothly to full silhouette at 180deg
+  assert.equal(evaluateOpenFlapShadow(0).opacityFactor, 0);
+  assert.equal(evaluateOpenFlapShadow(Math.PI * 0.5).opacityFactor, 0);
+  const partial = evaluateOpenFlapShadow(Math.PI * 0.75);
+  assert.ok(partial.projection > 0.65 && partial.opacityFactor > 0.5);
+  const full = evaluateOpenFlapShadow(Math.PI);
+  assert.equal(full.projection, 1);
+  assert.equal(full.scaleY, 1);
+  assert.ok(full.opacityFactor > 0.8);
 });
 
 test('card emergence continues seamlessly from flap anticipation with non-zero exit velocity', () => {
